@@ -26,25 +26,6 @@
       "active": true,
       "sample": false
 
-
-      "id": "annapurna-base-camp-abc",
-      "name": "Annapurna Base Camp (ABC)",
-      "region": "UP",
-      "location": "Gorakhpur",
-      "difficulty": "Moderate",
-      "days": 6,
-      "altitude": 4130,
-      "rate": 15000,
-      "maxGroup": 40,
-      "season": "Feb to june",
-      "meeting": "Gorakhpur railway station",
-      "summary": "",
-      "highlights": [],
-      "includes": [],
-      "excludes": [],
-      "dates": [],
-      "active": true,
-      "sample": false
     }
   ]
 }
