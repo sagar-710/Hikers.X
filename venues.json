@@ -40,7 +40,7 @@
       "difficulty": "Hard",
       "days": 14,
       "altitude": 5364,
-      "rate": 0,
+      "rate": 60000,
       "maxGroup": 40,
       "season": "Feb to June",
       "meeting": "Gorakhpur railway station",
