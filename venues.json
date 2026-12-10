@@ -14,7 +14,7 @@
       "difficulty": "Moderate",
       "days": 6,
       "altitude": 4130,
-      "rate": 15000,
+      "rate": 20000,
       "maxGroup": 40,
       "meeting": "Gorakhpur railway station",
       "summary": "",
@@ -24,7 +24,8 @@
       "dates": [],
       "active": true,
       "sample": false,
-      "frequency": ""
+      "frequency": "",
+      "offerRate": 15000
     },
     {
       "id": "everest-base-camp",
@@ -34,7 +35,7 @@
       "difficulty": "Moderate",
       "days": 6,
       "altitude": 221331,
-      "rate": 60000,
+      "rate": 70000,
       "maxGroup": 40,
       "meeting": "Dehdradun",
       "summary": "",
@@ -48,7 +49,8 @@
       ],
       "active": true,
       "sample": false,
-      "frequency": ""
+      "frequency": "",
+      "offerRate": 65000
     }
   ]
 }
