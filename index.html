@@ -247,9 +247,11 @@ pre.msg{margin:0;padding:16px;background:var(--bg);border:1px solid var(--line-s
 .savebar .msg-ok{color:var(--easy)}
 #buybar{flex-wrap:nowrap;gap:12px;padding-top:10px}
 #buybar .price{display:grid;grid-template-columns:auto auto;justify-content:start;align-items:baseline;column-gap:6px;line-height:1.15;min-width:0}
-#buybar .price strong{font-size:1.2rem}
+#buybar .price strong{font-size:1.1rem}
+#buybar .was{font-size:.85rem;margin-right:0}
 #buybar .price span{grid-column:1/-1;font-size:.78rem}
-#buybar .btn{white-space:nowrap;flex:0 0 auto}
+#buybar .btn{flex:0 1 auto;min-height:46px;padding:8px 18px;font-size:.95rem;line-height:1.15}
+#buybar .price{flex:0 0 auto}
 .savebar .msg-bad{color:var(--hard)}
 .dates{display:flex;flex-wrap:wrap;gap:8px}
 .dchip{display:inline-flex;align-items:center;gap:8px;padding:6px 6px 6px 14px;border:1px solid var(--line-strong);border-radius:999px;font-variant-numeric:tabular-nums}
@@ -271,7 +273,7 @@ pre.msg{margin:0;padding:16px;background:var(--bg);border:1px solid var(--line-s
       <a class="link" href="#treks">Treks</a>
       <a class="link" href="#how">How it works</a>
       <a class="link" href="#contact">Contact</a>
-      <a class="btn primary sm" id="waBtn" href="#contact" hidden>WhatsApp</a>
+      <a class="btn primary sm" id="waBtn" href="#contact" hidden aria-label="Chat with the host on WhatsApp"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5h16v11H10l-5 4v-4H4z"/></svg>Chat</a>
       <a class="btn ghost sm" id="hostBtn" href="#host" hidden>Host</a>
     </nav>
   </div>
@@ -580,15 +582,15 @@ pre.msg{margin:0;padding:16px;background:var(--bg);border:1px solid var(--line-s
     state.host = false; state.open = id;
     if (!state.b || state.b.id !== id) state.b = { id: id, date: '', own: false, custom: '', people: 2, name: '', phone: '', city: '', notes: '', step: 'form' };
     var range = altRange(), s = state.data.settings;
-    var inView = false;
-    var buyBtn = h('button', { class: 'btn primary', type: 'button', text: 'Select batch', onclick: function () {
-      var bk = $('#book'); if (!bk) return;
-      var f = bk.querySelector('form');
-      if (inView && f) { if (f.requestSubmit) f.requestSubmit(); else f.dispatchEvent(new Event('submit', { cancelable: true })); }
-      else bk.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    var buyBtn = h('button', { class: 'btn primary', type: 'button', text: 'Select batch and book', onclick: function () {
+      var bk = $('#book'); if (bk) bk.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } });
     var buybar = h('div', { class: 'savebar', id: 'buybar' }, h('div', { class: 'price' }, priceEls(v, 'Rate on request')), buyBtn);
-    function syncBuy() { buybar.hidden = !!(state.b && state.b.step === 'ready'); buyBtn.textContent = inView ? 'Review request' : 'Select batch'; }
+    function syncBuy() {
+      var bk = $('#book', sheet), arrived = false;
+      if (bk) arrived = bk.getBoundingClientRect().top - sheet.getBoundingClientRect().top < sheet.clientHeight * 0.6;
+      buybar.hidden = arrived || !!(state.b && state.b.step === 'ready');
+    }
     var stats = [['Duration', duration(v)], ['Altitude', v.altitude ? fmtNum(v.altitude) + ' m' : ''], ['Difficulty', 'diff'], ['Group size', v.maxGroup ? 'Up to ' + v.maxGroup : ''], ['Batch frequency', batchInfo(v)], ['Meeting point', v.meeting]]
       .filter(function (r) { return r[1]; });
     var sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sheet-title' },
@@ -613,7 +615,9 @@ pre.msg{margin:0;padding:16px;background:var(--bg);border:1px solid var(--line-s
     sheet.scrollTop = 0;
     var bk = $('#book', sheet);
     if (bk) bk.addEventListener('bookstep', syncBuy);
-    if (bk && window.IntersectionObserver) new IntersectionObserver(function (es) { inView = es[0].isIntersecting; syncBuy(); }, { root: sheet, rootMargin: '0px 0px -30% 0px', threshold: 0 }).observe(bk);
+    var tick = false;
+    sheet.addEventListener('scroll', function () { if (!tick) { tick = true; requestAnimationFrame(function () { tick = false; syncBuy(); }); } }, { passive: true });
+    window.addEventListener('resize', syncBuy);
     syncBuy();
   }
 
