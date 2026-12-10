@@ -12,7 +12,7 @@
       "region": "UP",
       "location": "Gorakhpur",
       "difficulty": "Moderate",
-      "days": 6,
+      "days": 8,
       "altitude": 4130,
       "rate": 20000,
       "maxGroup": 40,
@@ -22,8 +22,8 @@
       "includes": [],
       "excludes": [],
       "dates": ["2027-02-18",
-                "2026-03-17",
-                "2026-04-17"
+                "2027-03-17",
+                "2027-04-17"
                ],
       "active": true,
       "sample": false,
@@ -36,7 +36,7 @@
       "region": "UP",
       "location": "Pokhra",
       "difficulty": "Hard",
-      "days": 6,
+      "days": 14,
       "altitude": 221331,
       "rate": 70000,
       "maxGroup": 40,
