@@ -16,47 +16,39 @@
       "altitude": 4130,
       "rate": 15000,
       "maxGroup": 40,
-      "season": "Feb to June",
       "meeting": "Gorakhpur railway station",
       "summary": "",
       "highlights": [],
       "includes": [],
       "excludes": [],
-      "dates": [
-        "2027-02-18",
-        "2027-03-10",
-        "2027-04-10",
-        "2027-05-10",
-        "2027-06-10"
-      ],
+      "dates": [],
       "active": true,
-      "sample": false
+      "sample": false,
+      "frequency": ""
     },
     {
-      "id": "everest-base-camp-ebc",
-      "name": "Everest Base Camp (EBC)",
-      "region": "Nepal",
-      "location": "Gorakhpur",
-      "difficulty": "Hard",
-      "days": 14,
-      "altitude": 5364,
+      "id": "everest-base-camp",
+      "name": "Everest Base camp",
+      "region": "UP",
+      "location": "Pokhra",
+      "difficulty": "Moderate",
+      "days": 6,
+      "altitude": 221331,
       "rate": 60000,
       "maxGroup": 40,
-      "season": "Feb to June",
-      "meeting": "Gorakhpur railway station",
+      "meeting": "Dehdradun",
       "summary": "",
       "highlights": [],
       "includes": [],
       "excludes": [],
       "dates": [
-        "2027-02-10",
-        "2027-03-10",
-        "2027-04-10",
-        "2027-05-10",
-        "2027-06-10"
+        "2026-12-17",
+        "2026-12-31",
+        "2027-01-13"
       ],
       "active": true,
-      "sample": false
+      "sample": false,
+      "frequency": ""
     }
   ]
 }
