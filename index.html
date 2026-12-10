@@ -283,4 +283,610 @@ pre.msg{margin:0;padding:16px;background:var(--bg);border:1px solid var(--line-s
     <div class="wrap">
       <h2>Treks and hikes</h2>
       <div id="sampleNote" class="sample-note" hidden style="margin-top:16px"></div>
-      <div class="filters" id="filters" role="group" aria-labe
+      <div class="filters" id="filters" role="group" aria-label="Filter by difficulty" hidden></div>
+      <p class="count num" id="count" aria-live="polite"></p>
+      <div class="grid" id="grid">
+        <div class="skel" aria-hidden="true"></div><div class="skel" aria-hidden="true"></div><div class="skel" aria-hidden="true"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="how">
+    <div class="wrap">
+      <h2>How booking works</h2>
+      <ol class="steps">
+        <li><h3>Pick a trek and a batch</h3><p>Open a trek, check the rate per person and select a batch. If no batch suits you, you can suggest your own date.</p></li>
+        <li><h3>Send the request</h3><p>Fill in your details. Your request opens in WhatsApp, already written for you.</p></li>
+        <li><h3>Host confirms</h3><p>The host checks the batch, confirms your spot and shares payment details.</p></li>
+      </ol>
+    </div>
+  </section>
+</main>
+
+<footer class="foot" id="contact">
+  <div class="wrap">
+    <div>
+      <a class="logo" href="#top" aria-label="Hikers.X, back to top"><span>Hikers<i>.</i></span><svg class="mark" viewBox="14.5 14.5 71 71" aria-hidden="true"><path class="m1" d="M22 22 L50 50 L78 22"/><path class="m2" d="M22 78 L50 50 L78 78"/></svg></a>
+      <p class="tagline"><span><b>X</b>cape</span><span>&middot;</span><span><b>X</b>plore</span></p>
+    </div>
+    <div class="contact" id="footContact"></div>
+    <small>Treks are hosted by Hikers.X.</small>
+  </div>
+</footer>
+
+<div class="overlay" id="overlay" hidden></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ---------- helpers ---------- */
+  var NS = 'http://www.w3.org/2000/svg';
+  var DIFF = { Easy: 1, Moderate: 2, Hard: 3 };
+  function $(s, r) { return (r || document).querySelector(s); }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+  function h(tag, props) {
+    var el = document.createElement(tag), deferred = null;
+    if (props) Object.keys(props).forEach(function (k) {
+      var v = props[k];
+      if (v == null || v === false) return;
+      if (k === 'class') el.className = v;
+      else if (k === 'text') el.textContent = v;
+      else if (k === 'value') deferred = v;
+      else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2).toLowerCase(), v);
+      else el.setAttribute(k, v === true ? '' : v);
+    });
+    for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+    if (deferred !== null) el.value = deferred;
+    return el;
+  }
+  function add(el, kid) {
+    if (kid == null || kid === false) return;
+    if (Array.isArray(kid)) { kid.forEach(function (k) { add(el, k); }); return; }
+    el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  function sv(tag, attrs) {
+    var el = document.createElementNS(NS, tag);
+    Object.keys(attrs || {}).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+    for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+    return el;
+  }
+
+  var inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
+  var fmtINR = function (n) { return inr.format(n); };
+  var fmtNum = function (n) { return new Intl.NumberFormat('en-IN').format(n); };
+  function iso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function today() { return iso(new Date()); }
+  function fmtDate(s) { return new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(s + 'T00:00:00Z')); }
+  function fmtShort(s) { return new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(s + 'T00:00:00Z')); }
+  function weekday(s) { return new Intl.DateTimeFormat('en-IN', { weekday: 'long', timeZone: 'UTC' }).format(new Date(s + 'T00:00:00Z')); }
+  function addDays(s, n) { var d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+  function fmtRange(s, days) {
+    if (days <= 1) return fmtDate(s);
+    var e = addDays(s, days - 1);
+    return s.slice(0, 4) === e.slice(0, 4) ? fmtShort(s) + ' to ' + fmtShort(e) + ' ' + e.slice(0, 4) : fmtDate(s) + ' to ' + fmtDate(e);
+  }
+  function slug(s) { return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'trek'; }
+  function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : (/(ch|sh|s|x)$/.test(w) ? 'es' : 's')); }
+
+  /* ---------- data ---------- */
+  function lines(x) { return Array.isArray(x) ? x.map(function (t) { return String(t).trim(); }).filter(Boolean) : []; }
+  function normVenue(v) {
+    if (!v || !v.name) return null;
+    return {
+      id: slug(v.id || v.name), name: String(v.name).trim(), region: String(v.region || '').trim(), location: String(v.location || '').trim(),
+      difficulty: DIFF[v.difficulty] ? v.difficulty : 'Moderate',
+      days: Math.max(1, Math.round(+v.days || 1)), altitude: Math.max(0, Math.round(+v.altitude || 0)),
+      rate: Math.max(0, Math.round(+v.rate || 0)), maxGroup: Math.max(0, Math.round(+v.maxGroup || 0)),
+      frequency: String(v.frequency || '').trim(), meeting: String(v.meeting || '').trim(), summary: String(v.summary || '').trim(),
+      highlights: lines(v.highlights), includes: lines(v.includes), excludes: lines(v.excludes),
+      dates: lines(v.dates).filter(function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d); }).sort(),
+      active: v.active !== false, sample: !!v.sample
+    };
+  }
+  function normalize(raw) {
+    var s = (raw && raw.settings) || {};
+    var seen = {};
+    var venues = (Array.isArray(raw && raw.venues) ? raw.venues : []).map(normVenue).filter(Boolean).map(function (v) {
+      var base = v.id, n = 2;
+      while (seen[v.id]) v.id = base + '-' + (n++);
+      seen[v.id] = 1;
+      return v;
+    });
+    return {
+      version: 1,
+      settings: {
+        whatsapp: String(s.whatsapp || '').replace(/\D/g, ''),
+        instagram: String(s.instagram || '').replace(/^@/, '').replace(/[^A-Za-z0-9._]/g, ''),
+        bookingNote: String(s.bookingNote || '').trim()
+      },
+      venues: venues
+    };
+  }
+  function upcoming(v) { var t = today(); return v.dates.filter(function (d) { return d >= t; }); }
+  function batchInfo(v) { var n = upcoming(v).length; return v.frequency || (n ? plural(n, 'upcoming batch') : 'Dates announced soon'); }
+  function duration(v) { return v.days === 1 ? 'Day trek' : v.days + ' days, ' + plural(v.days - 1, 'night'); }
+
+  var state = {
+    data: null, f: { diff: 'All' },
+    open: null, host: false, canEdit: null, b: null,
+    draft: null, dirty: false, hostView: 'list', edit: null, editIdx: -1, hostMsg: '', hostKind: '', busy: false,
+    scrollY: 0, lastFocus: null, confirmDel: null, statusEl: null
+  };
+
+  /* ---------- ridge art, drawn from altitude ---------- */
+  function hashStr(s) { var x = 2166136261; for (var i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619); } return x >>> 0; }
+  function rng(seed) { return function () { seed |= 0; seed = seed + 0x6D2B79F5 | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function altRange() {
+    var a = state.data.venues.filter(function (v) { return v.active && v.altitude; }).map(function (v) { return v.altitude; });
+    return a.length ? { min: Math.min.apply(null, a), max: Math.max.apply(null, a) } : { min: 0, max: 1 };
+  }
+  function ridge(seed, W, H, peakH, p, jitter) {
+    var r = rng(seed), n = 30, pts = [];
+    var q = p > 0.5 ? p - 0.34 : p + 0.34;
+    for (var i = 0; i <= n; i++) {
+      var t = i / n;
+      var main = Math.exp(-Math.pow((t - p) / 0.17, 2));
+      var side = 0.4 * Math.exp(-Math.pow((t - q) / 0.12, 2));
+      var y = H - 8 - peakH * Math.max(main, side) - r() * jitter;
+      pts.push([t * W, y]);
+    }
+    return pts;
+  }
+  function pathFrom(pts, W, H) { return 'M0,' + H + ' ' + pts.map(function (p) { return 'L' + p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ') + ' L' + W + ',' + H + ' Z'; }
+  function art(v, range) {
+    var W = 320, H = 160, seed = hashStr(v.id);
+    var r = rng(seed + 7), p = 0.36 + r() * 0.28;
+    var ratio = range.max > range.min ? (v.altitude - range.min) / (range.max - range.min) : 0.5;
+    var peak = H * (0.36 + 0.4 * ratio);
+    var back = ridge(seed + 1, W, H, peak * 0.72, p > 0.5 ? p - 0.28 : p + 0.28, 6);
+    var front = ridge(seed, W, H, peak, p, 4);
+    var peakY = Math.min.apply(null, front.map(function (q) { return q[1]; }));
+    return sv('svg', { viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'xMidYMax slice', role: 'img', 'aria-label': 'Ridge line of ' + v.name + (v.altitude ? ', ' + fmtNum(v.altitude) + ' metres' : '') },
+      sv('circle', { cx: (p * W + 30).toFixed(1), cy: Math.max(26, peakY - 8).toFixed(1), r: 13, fill: '#F0724A' }),
+      sv('path', { d: pathFrom(back, W, H), fill: '#1d1d1d' }),
+      sv('path', { d: pathFrom(front, W, H), fill: '#0a0a0a', stroke: '#F7F5F0', 'stroke-width': 1.6, 'stroke-linejoin': 'round' })
+    );
+  }
+  function bars(d) {
+    var n = DIFF[d] || 2;
+    return h('span', { class: 'bars d-' + d, 'aria-hidden': 'true' }, h('i', { class: n >= 1 ? 'on' : '' }), h('i', { class: n >= 2 ? 'on' : '' }), h('i', { class: n >= 3 ? 'on' : '' }));
+  }
+  function tick(cls) { return sv('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true', class: cls }, cls === 'out' ? sv('path', { d: 'M3 8h10' }) : sv('path', { d: 'M3 8.5l3.3 3.2L13 4.5' })); }
+
+  /* ---------- listing ---------- */
+  function visible() {
+    var list = state.data.venues.filter(function (v) { return v.active; });
+    if (state.f.diff !== 'All') list = list.filter(function (v) { return v.difficulty === state.f.diff; });
+    var next = function (v) { var u = upcoming(v); return u.length ? u[0] : '9999-12-31'; };
+    list.sort(function (a, b) { return next(a) < next(b) ? -1 : next(a) > next(b) ? 1 : 0; });
+    return list;
+  }
+  function card(v, range) {
+    var up = upcoming(v);
+    return h('article', { class: 'card', onclick: function (e) { if (!e.target.closest('a')) location.hash = '#trek-' + v.id; } },
+      h('div', { class: 'art' }, art(v, range),
+        v.altitude ? h('span', { class: 'chip-alt', text: fmtNum(v.altitude) + ' m' }) : null,
+        v.sample ? h('span', { class: 'tag', text: 'Sample' }) : null),
+      h('div', { class: 'card-body' },
+        h('p', { class: 'kicker', text: [v.location, v.region].filter(Boolean).join(', ') }),
+        h('h3', null, h('a', { class: 'stretch', href: '#trek-' + v.id, text: v.name })),
+        h('ul', { class: 'facts' },
+          h('li', { text: duration(v) }),
+          h('li', null, bars(v.difficulty), v.difficulty),
+          v.maxGroup ? h('li', { text: 'Up to ' + v.maxGroup }) : null),
+        h('div', { class: 'card-foot' },
+          h('p', { class: 'price' }, h('strong', { text: v.rate ? fmtINR(v.rate) : 'On request' }), v.rate ? h('span', { text: ' per person' }) : null),
+          h('span', { class: 'next', text: up.length ? 'Next batch ' + fmtShort(up[0]) : 'Dates coming soon' })),
+        h('span', { class: 'go', 'aria-hidden': 'true', text: 'View batches and book' })));
+  }
+  function renderGrid() {
+    var g = $('#grid'), list = visible(), f = state.f;
+    $('#count').textContent = list.length ? plural(list.length, 'trek') + '. Tap one to see batch dates and book.' : '';
+    if (!list.length) {
+      var any = f.diff !== 'All';
+      g.replaceChildren(h('div', { class: 'empty' },
+        h('p', { text: any ? 'No ' + f.diff.toLowerCase() + ' treks right now.' : 'No treks are listed yet. Check back soon.' }),
+        any ? h('button', { class: 'btn ghost', type: 'button', text: 'Show all treks', onclick: function () { state.f.diff = 'All'; buildFilters(); renderGrid(); } }) : null));
+      return;
+    }
+    var range = altRange();
+    g.replaceChildren.apply(g, list.map(function (v) { return card(v, range); }));
+  }
+  function buildFilters() {
+    var f = state.f, box = $('#filters');
+    var n = state.data.venues.filter(function (v) { return v.active; }).length;
+    if (n < 4) { f.diff = 'All'; box.hidden = true; box.replaceChildren(); return; }
+    box.hidden = false;
+    var seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Difficulty' }, ['All', 'Easy', 'Moderate', 'Hard'].map(function (d) {
+      return h('button', { type: 'button', 'aria-pressed': String(f.diff === d), text: d, onclick: function () {
+        f.diff = d; Array.prototype.forEach.call(seg.children, function (b) { b.setAttribute('aria-pressed', String(b.textContent === d)); }); renderGrid();
+      } });
+    }));
+    box.replaceChildren(h('div', { class: 'field fixed' }, h('span', { class: 'lbl', text: 'Difficulty' }), seg));
+  }
+  function renderChrome() {
+    var d = state.data, act = d.venues.filter(function (v) { return v.active; });
+    var wa = d.settings.whatsapp, wb = $('#waBtn'), hw = $('#heroWa');
+    [wb, hw].forEach(function (a) {
+      if (wa) { a.href = waLink(wa, 'Hi! I have a question about Hikers.X treks.'); a.target = '_blank'; a.rel = 'noopener noreferrer'; a.hidden = false; }
+      else a.hidden = true;
+    });
+    var note = $('#sampleNote');
+    if (act.some(function (v) { return v.sample; })) {
+      note.hidden = false;
+      note.replaceChildren(h('strong', { text: 'Sample listings. ' }), 'The treks, rates and dates below are placeholders until the host replaces them.');
+    } else note.hidden = true;
+    var s = d.settings, c = $('#footContact');
+    var items = [];
+    if (s.whatsapp) items.push(h('p', null, h('span', { class: 'muted', text: 'WhatsApp  ' }), h('span', { class: 'num', text: '+' + s.whatsapp })));
+    if (s.instagram) items.push(h('p', null, h('span', { class: 'muted', text: 'Instagram  ' }), h('a', { href: 'https://www.instagram.com/' + s.instagram + '/', target: '_blank', rel: 'noopener noreferrer', text: '@' + s.instagram })));
+    c.replaceChildren.apply(c, items.length ? [h('span', { class: 'lbl', text: 'Contact' })].concat(items) : []);
+  }
+
+  /* ---------- overlay ---------- */
+  var overlay = $('#overlay');
+  function closeBtn() {
+    return h('button', { class: 'x-close', type: 'button', 'aria-label': 'Close', onclick: function () { closeOverlay(true); } }, sv('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' }, sv('path', { d: 'M3 3l10 10M13 3L3 13' })));
+  }
+  function showOverlay(sheet) {
+    var wasHidden = overlay.hidden;
+    if (wasHidden) { state.lastFocus = document.activeElement; state.scrollY = window.scrollY; }
+    overlay.replaceChildren(h('div', { class: 'backdrop', onclick: function () { closeOverlay(true); } }), sheet);
+    overlay.hidden = false;
+    document.documentElement.classList.add('lock');
+    if (wasHidden) { var c = $('.x-close', sheet); if (c) c.focus({ preventScroll: true }); }
+  }
+  function closeOverlay(fromUi) {
+    if (overlay.hidden) return;
+    overlay.hidden = true; overlay.replaceChildren();
+    document.documentElement.classList.remove('lock');
+    state.open = null; state.host = false;
+    var hash = location.hash;
+    if (fromUi && (hash.indexOf('#trek-') === 0 || hash === '#host')) {
+      var y = state.scrollY;
+      location.hash = 'treks';
+      requestAnimationFrame(function () { window.scrollTo(0, y); });
+    }
+    if (state.lastFocus && state.lastFocus.focus) { try { state.lastFocus.focus({ preventScroll: true }); } catch (e) {} }
+  }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !overlay.hidden) closeOverlay(true); });
+
+  /* ---------- trek sheet + booking ---------- */
+  function openTrek(id) {
+    var v = state.data.venues.find(function (x) { return x.id === id && x.active; });
+    if (!v) { closeOverlay(false); return; }
+    state.host = false; state.open = id;
+    if (!state.b || state.b.id !== id) state.b = { id: id, date: '', own: false, custom: '', people: 2, name: '', phone: '', city: '', notes: '', step: 'form' };
+    var range = altRange(), s = state.data.settings;
+    var buybar = h('div', { class: 'savebar', id: 'buybar' },
+      h('div', { class: 'price' }, h('strong', { text: v.rate ? fmtINR(v.rate) : 'Rate on request' }), v.rate ? h('span', { text: ' per person' }) : null),
+      h('button', { class: 'btn primary', type: 'button', text: 'Select batch and book', onclick: function () { var bk = $('#book'); if (bk) bk.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }));
+    var stats = [['Duration', duration(v)], ['Altitude', v.altitude ? fmtNum(v.altitude) + ' m' : ''], ['Difficulty', 'diff'], ['Group size', v.maxGroup ? 'Up to ' + v.maxGroup : ''], ['Batch frequency', batchInfo(v)], ['Meeting point', v.meeting]]
+      .filter(function (r) { return r[1]; });
+    var sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sheet-title' },
+      h('div', { class: 'sheet-bar' }, h('span', { class: 'kicker', text: [v.location, v.region].filter(Boolean).join(', ') }), closeBtn()),
+      h('div', { class: 'sheet-art' }, art(v, range)),
+      h('div', null,
+        h('h2', { id: 'sheet-title', text: v.name }),
+        h('p', { class: 'price-big' }, h('strong', { text: v.rate ? fmtINR(v.rate) : 'Rate on request' }), v.rate ? h('span', { class: 'muted', text: 'per person' }) : null)),
+      v.sample ? h('p', { class: 'note', text: 'Sample listing. The rate and dates here are placeholders.' }) : null,
+      h('dl', { class: 'stats' }, stats.map(function (r) {
+        return h('div', null, h('dt', { text: r[0] }), r[1] === 'diff' ? h('dd', null, bars(v.difficulty), v.difficulty) : h('dd', { text: r[1] }));
+      })),
+      v.summary ? h('p', { text: v.summary }) : null,
+      v.highlights.length ? h('div', null, h('h3', { text: 'Highlights' }), h('ul', { class: 'list in' }, v.highlights.map(function (t) { return h('li', null, tick('in'), h('span', { text: t })); }))) : null,
+      (v.includes.length || v.excludes.length) ? h('div', { class: 'cols2' },
+        v.includes.length ? h('div', null, h('h3', { text: 'Included' }), h('ul', { class: 'list in' }, v.includes.map(function (t) { return h('li', null, tick('in'), h('span', { text: t })); }))) : null,
+        v.excludes.length ? h('div', null, h('h3', { text: 'Not included' }), h('ul', { class: 'list out' }, v.excludes.map(function (t) { return h('li', null, tick('out'), h('span', { text: t })); }))) : null) : null,
+      bookingSection(v),
+      s.whatsapp ? h('p', { class: 'muted' }, 'Have a question first? ', h('a', { class: 'qlink', href: waLink(s.whatsapp, 'Hi! I have a question about the ' + v.name + ' trek.'), target: '_blank', rel: 'noopener noreferrer', text: 'Ask the host on WhatsApp' })) : null,
+      buybar);
+    showOverlay(sheet);
+    sheet.scrollTop = 0;
+    var bk = $('#book', sheet);
+    if (bk && window.IntersectionObserver) new IntersectionObserver(function (es) { buybar.hidden = es[0].isIntersecting; }, { root: sheet, threshold: 0.1 }).observe(bk);
+  }
+
+  function waLink(num, msg) { return 'https://wa.me/' + num + '?text=' + encodeURIComponent(msg); }
+  function bookingMessage(v, b) {
+    var when = b.own ? 'Own date request: ' + fmtDate(b.custom) + ' (no listed batch suits me)' : 'Batch: ' + fmtRange(b.date, v.days);
+    var out = ['Hi! I want to book a trek with Hikers.X.', '', 'Trek: ' + v.name + (v.location ? ' (' + v.location + ')' : ''), when, 'Hikers: ' + b.people];
+    if (v.rate) out.push('Rate: ' + fmtINR(v.rate) + ' per person, ' + fmtINR(v.rate * b.people) + ' total');
+    out.push('Name: ' + b.name.trim(), 'Phone: ' + b.phone.trim());
+    if (b.city.trim()) out.push('Travelling from: ' + b.city.trim());
+    if (b.notes.trim()) out.push('', 'Notes: ' + b.notes.trim());
+    return out.join('\n');
+  }
+  function copyText(text, pre, status) {
+    function fallback() {
+      try { var r = document.createRange(); r.selectNodeContents(pre); var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r); } catch (e) {}
+      status.textContent = 'Message selected. Press and hold it, then tap Copy.';
+    }
+    try {
+      navigator.clipboard.writeText(text).then(function () { status.textContent = 'Copied. Paste it into WhatsApp.'; }, fallback);
+    } catch (e) { fallback(); }
+  }
+
+  function bookingSection(v) {
+    var b = state.b, up = upcoming(v), max = v.maxGroup || 30;
+    if (b.date && up.indexOf(b.date) < 0) b.date = '';
+    if (!up.length) b.own = true;
+    else if (up.length === 1 && !b.date && !b.own) b.date = up[0];
+    if (b.people > max) b.people = max;
+    var root = h('section', { class: 'book', 'aria-labelledby': 'book-title', id: 'book' });
+
+    function form() {
+      var errs = {}, order = ['date', 'name', 'phone'];
+      function err(k) { return (errs[k] = h('p', { class: 'err', id: 'err-' + k, role: 'alert', hidden: true })); }
+      function clearErr(k) { if (errs[k]) errs[k].hidden = true; }
+      var batchBtns = [];
+      var custom = h('input', { id: 'b-custom', type: 'date', min: today(), value: b.custom, oninput: function (e) { b.custom = e.target.value; clearErr('date'); } });
+      var ownBox = h('div', { class: 'ownbox', id: 'own-box', hidden: !b.own },
+        h('label', { class: 'lbl', for: 'b-custom', text: 'Your preferred date' }), custom,
+        h('p', { class: 'hint', text: up.length ? 'The host will check if a batch is possible on this date and reply on WhatsApp.' : 'No batch is listed yet. Pick the date that suits you and the host will confirm on WhatsApp.' }));
+      var ownBtn = up.length ? h('button', { class: 'batch own', type: 'button', 'aria-controls': 'own-box', 'aria-pressed': String(b.own), 'aria-expanded': String(b.own), onclick: function () { setOwn(!b.own); } },
+        h('b', { text: "Can't make any batch?" }), h('small', { text: 'Request your own date (optional)' })) : null;
+      function paintOwn() {
+        if (!ownBtn) return;
+        ownBtn.setAttribute('aria-pressed', String(b.own));
+        ownBtn.setAttribute('aria-expanded', String(b.own));
+      }
+      function setOwn(on) {
+        b.own = on; clearErr('date');
+        if (on) { b.date = ''; batchBtns.forEach(function (c) { c.el.setAttribute('aria-pressed', 'false'); }); }
+        else { b.custom = ''; custom.value = ''; }
+        ownBox.hidden = !on; paintOwn();
+        if (on) custom.focus({ preventScroll: true });
+      }
+      function setBatch(d) {
+        b.date = d; clearErr('date');
+        if (b.own) { b.own = false; b.custom = ''; custom.value = ''; ownBox.hidden = true; paintOwn(); }
+        batchBtns.forEach(function (c) { c.el.setAttribute('aria-pressed', String(c.val === d)); });
+      }
+      var batches = up.length ? h('div', { class: 'batches', role: 'group', 'aria-label': 'Batch dates' }, up.map(function (d) {
+        var el = h('button', { class: 'batch', type: 'button', 'aria-pressed': String(b.date === d), onclick: function () { setBatch(d); } },
+          h('b', { text: fmtRange(d, v.days) }), h('small', { text: weekday(d) + ' start' }));
+        batchBtns.push({ val: d, el: el });
+        return el;
+      }), ownBtn) : h('p', { class: 'muted', text: 'No batch dates are listed yet.' });
+      paintOwn();
+
+      var num = h('output', { text: String(b.people), 'aria-live': 'polite' });
+      var total = h('p', { class: 'total' });
+      function paint() {
+        num.textContent = String(b.people);
+        total.replaceChildren(
+          h('span', { text: v.rate ? fmtINR(v.rate) + ' x ' + plural(b.people, 'hiker') : plural(b.people, 'hiker') }),
+          h('strong', { text: v.rate ? fmtINR(v.rate * b.people) : 'Rate on request' }));
+      }
+      function setPeople(n) { b.people = Math.min(max, Math.max(1, n)); paint(); }
+      paint();
+      var name = h('input', { id: 'b-name', type: 'text', autocomplete: 'name', value: b.name, 'aria-describedby': 'err-name', oninput: function (e) { b.name = e.target.value; clearErr('name'); } });
+      var phone = h('input', { id: 'b-phone', type: 'tel', inputmode: 'tel', autocomplete: 'tel', placeholder: '98765 43210', value: b.phone, 'aria-describedby': 'err-phone', oninput: function (e) { b.phone = e.target.value; clearErr('phone'); } });
+      var city = h('input', { id: 'b-city', type: 'text', autocomplete: 'address-level2', placeholder: 'Optional', value: b.city, oninput: function (e) { b.city = e.target.value; } });
+      var notes = h('textarea', { id: 'b-notes', placeholder: 'Optional. Anything the host should know.', value: b.notes, oninput: function (e) { b.notes = e.target.value; } });
+      function validate() {
+        var e = {};
+        if (!b.name.trim()) e.name = 'Enter your name.';
+        var digits = b.phone.replace(/\D/g, '');
+        if (digits.length < 8 || digits.length > 15) e.phone = 'Enter a phone number with 8 to 15 digits.';
+        if (b.own) { if (!b.custom) e.date = 'Pick your preferred date.'; else if (b.custom < today()) e.date = 'Pick a date from today onward.'; }
+        else if (!b.date) e.date = 'Select a batch to continue.';
+        return e;
+      }
+      return h('form', { novalidate: true, class: 'book', style: 'border:0;padding:0;background:none', onsubmit: function (ev) {
+        ev.preventDefault();
+        var e = validate(), first = null;
+        order.forEach(function (k) {
+          var p = errs[k];
+          if (e[k]) { p.textContent = e[k]; p.hidden = false; if (!first) first = k; } else { p.hidden = true; }
+        });
+        if (first) {
+          var t = first === 'name' ? name : first === 'phone' ? phone : (b.own ? custom : (batchBtns[0] && batchBtns[0].el));
+          if (t) t.focus();
+          return;
+        }
+        b.step = 'ready'; view(); root.scrollIntoView({ block: 'start' });
+      } },
+        h('h3', { id: 'book-title', text: 'Request a booking' }),
+        h('div', { class: 'field' }, h('span', { class: 'lbl', text: up.length ? 'Select batch' : 'Date' }), batches, ownBox, err('date')),
+        h('div', { class: 'field' }, h('span', { class: 'lbl', text: 'Hikers' }),
+          h('div', { class: 'stepper' },
+            h('button', { type: 'button', 'aria-label': 'Fewer hikers', text: String.fromCharCode(8722), onclick: function () { setPeople(b.people - 1); } }), num,
+            h('button', { type: 'button', 'aria-label': 'More hikers', text: '+', onclick: function () { setPeople(b.people + 1); } })),
+          v.maxGroup ? h('p', { class: 'hint', text: 'Up to ' + v.maxGroup + ' per batch.' }) : null),
+        h('div', { class: 'row2' },
+          h('div', { class: 'field' }, h('label', { class: 'lbl', for: 'b-name', text: 'Your name' }), name, err('name')),
+          h('div', { class: 'field' }, h('label', { class: 'lbl', for: 'b-phone', text: 'Phone number' }), phone, err('phone'))),
+        h('div', { class: 'field' }, h('label', { class: 'lbl', for: 'b-city', text: 'Travelling from' }), city),
+        h('div', { class: 'field' }, h('label', { class: 'lbl', for: 'b-notes', text: 'Notes' }), notes),
+        total,
+        h('button', { class: 'btn primary', type: 'submit', text: 'Review and send request' }));
+    }
+
+    function ready() {
+      var msg = bookingMessage(v, b), wa = state.data.settings.whatsapp, note = state.data.settings.bookingNote;
+      var pre = h('pre', { class: 'msg', tabindex: '0', text: msg }), status = h('p', { class: 'status', role: 'status' });
+      return h('div', { style: 'display:flex;flex-direction:column;gap:16px' },
+        h('h3', { id: 'book-title', text: 'Your request is ready' }),
+        h('p', { class: 'muted', text: b.own ? 'Nothing is booked yet. Send this message to the host. They will check if a batch is possible on your date.' : 'Nothing is booked yet. Send this message to the host to check availability and confirm your spot.' }),
+        pre,
+        h('div', { class: 'actions' },
+          wa ? h('a', { class: 'btn primary', href: waLink(wa, msg), target: '_blank', rel: 'noopener noreferrer', text: 'Send on WhatsApp' }) : null,
+          h('button', { class: 'btn ' + (wa ? 'ghost' : 'primary'), type: 'button', text: 'Copy message', onclick: function () { copyText(msg, pre, status); } }),
+          h('button', { class: 'btn ghost', type: 'button', text: 'Edit details', onclick: function () { b.step = 'form'; view(); } })),
+        status,
+        !wa ? h('p', { class: 'note', text: 'The host has not added a WhatsApp number yet. Copy the message and send it to the host directly.' }) : null,
+        note ? h('p', { class: 'muted', text: note }) : null);
+    }
+    function view() { root.replaceChildren(b.step === 'ready' ? ready() : form()); }
+    view();
+    return root;
+  }
+  /* ---------- host panel ---------- */
+  function openHost() {
+    state.host = true; state.open = null;
+    if (!state.draft) { state.draft = clone(state.data); state.dirty = false; }
+    state.hostView = 'list'; renderHost();
+  }
+  function markDirty() {
+    state.dirty = true; state.hostMsg = '';
+    if (state.statusEl) { state.statusEl.className = ''; state.statusEl.textContent = 'Unsaved changes'; }
+  }
+  function field(id, label, input, hint) {
+    return h('div', { class: 'field' }, h('label', { class: 'lbl', for: id, text: label }), input, hint ? h('p', { class: 'hint', text: hint }) : null);
+  }
+  function renderHost() {
+    var d = state.draft, view = state.hostView;
+    var sheet = h('div', { class: 'sheet wide', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'host-title' },
+      h('div', { class: 'sheet-bar' }, h('span', { class: 'kicker', text: 'Host panel' }), closeBtn()));
+    if (view === 'list') sheet.append.apply(sheet, hostList(d)); else sheet.append.apply(sheet, hostEdit());
+    showOverlay(sheet);
+  }
+
+  function hostList(d) {
+    var out = [];
+    out.push(h('div', null, h('h2', { id: 'host-title', text: 'Manage treks' }), h('p', { class: 'muted', style: 'margin-top:8px', text: 'Add treks and rates, set your contact details, then save. Hikers see the saved version.' })));
+    if (state.canEdit === false) out.push(h('p', { class: 'note', text: 'You are viewing as a guest, so changes cannot be saved from here. Open this page from your own account to save.' }));
+    if (d.venues.some(function (v) { return v.sample; })) out.push(h('p', { class: 'note', text: 'Sample treks are showing. Edit or delete them and add your own, then save.' }));
+
+    out.push(h('div', { class: 'hlist' },
+      h('h3', { text: 'Contact and booking' }),
+      field('h-wa', 'WhatsApp number', h('input', { id: 'h-wa', type: 'tel', inputmode: 'numeric', placeholder: '919876543210', value: d.settings.whatsapp, oninput: function (e) { d.settings.whatsapp = e.target.value.replace(/\D/g, ''); markDirty(); } }), 'Country code first, digits only. Booking requests open a chat with this number.'),
+      field('h-ig', 'Instagram handle', h('input', { id: 'h-ig', type: 'text', placeholder: 'yourhandle', value: d.settings.instagram, oninput: function (e) { d.settings.instagram = e.target.value.replace(/^@/, ''); markDirty(); } }), 'Without the @.'),
+      field('h-note', 'Note shown after a request', h('input', { id: 'h-note', type: 'text', value: d.settings.bookingNote, oninput: function (e) { d.settings.bookingNote = e.target.value; markDirty(); } }), 'For example, how payment works.')));
+
+    out.push(h('div', null,
+      h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px' }, h('h3', { style: 'margin:0', text: 'Treks (' + d.venues.length + ')' }),
+        h('button', { class: 'btn primary sm', type: 'button', text: 'Add a trek', onclick: function () {
+          state.edit = { id: '', name: '', region: '', location: '', difficulty: 'Moderate', days: 2, altitude: 0, rate: 0, maxGroup: 12, frequency: '', meeting: '', summary: '', highlights: [], includes: [], excludes: [], dates: [], active: true, sample: false };
+          state.editIdx = -1; state.hostView = 'edit'; renderHost();
+        } })),
+      d.venues.length ? h('ul', { class: 'hlist' }, d.venues.map(function (v, i) {
+        var up = upcoming(v).length;
+        var del = state.confirmDel === v.id;
+        return h('li', { class: 'hrow' },
+          h('div', { class: 't' }, h('strong', { text: v.name }), h('span', { class: 'num', text: [v.rate ? fmtINR(v.rate) : 'No rate', plural(up, 'upcoming date'), v.active ? '' : 'Hidden', v.sample ? 'Sample' : ''].filter(Boolean).join('  ' + String.fromCharCode(183) + '  ') })),
+          h('div', { class: 'b' },
+            h('button', { class: 'btn ghost sm', type: 'button', text: 'Edit', onclick: function () { state.edit = clone(v); state.editIdx = i; state.hostView = 'edit'; renderHost(); } }),
+            h('button', { class: 'btn ghost sm', type: 'button', text: v.active ? 'Hide' : 'Show', onclick: function () { v.active = !v.active; markDirty(); renderHost(); } }),
+            h('button', { class: 'btn ghost sm danger', type: 'button', text: del ? 'Tap again to delete' : 'Delete', onclick: function () {
+              if (state.confirmDel === v.id) { d.venues.splice(i, 1); state.confirmDel = null; markDirty(); renderHost(); }
+              else { state.confirmDel = v.id; renderHost(); setTimeout(function () { if (state.confirmDel === v.id) { state.confirmDel = null; if (state.host && state.hostView === 'list') renderHost(); } }, 4000); }
+            } })));
+      })) : h('p', { class: 'muted', text: 'No treks yet. Add your first one.' })));
+
+    var status = h('span', { role: 'status', 'aria-live': 'polite', class: state.hostKind === 'ok' ? 'msg-ok' : state.hostKind === 'bad' ? 'msg-bad' : '' , text: state.hostMsg || (state.dirty ? 'Unsaved changes' : 'No unsaved changes') });
+    state.statusEl = status;
+    out.push(h('div', { class: 'savebar' }, status,
+      h('button', { class: 'btn primary', type: 'button', disabled: state.busy, text: state.busy ? 'Saving' : 'Save to site', onclick: save })));
+    return out;
+  }
+
+  function hostEdit() {
+    var e = state.edit, out = [];
+    function text(id, label, key, opts) {
+      opts = opts || {};
+      return field(id, label, h('input', { id: id, type: opts.type || 'text', inputmode: opts.inputmode, min: opts.min, placeholder: opts.ph, value: e[key] === 0 && opts.type === 'number' ? '0' : (e[key] == null ? '' : e[key]), oninput: function (ev) { e[key] = opts.type === 'number' ? ev.target.value : ev.target.value; } }), opts.hint);
+    }
+    function area(id, label, key, hint) {
+      return field(id, label, h('textarea', { id: id, value: Array.isArray(e[key]) ? e[key].join('\n') : e[key], oninput: function (ev) { e[key] = Array.isArray(e[key]) || key !== 'summary' ? ev.target.value.split('\n') : ev.target.value; } }), hint);
+    }
+    var nameErr = h('p', { class: 'err', id: 'e-name-err', role: 'alert', hidden: true, text: 'Enter a trek name.' });
+    var nameIn = h('input', { id: 'e-name', type: 'text', value: e.name, 'aria-describedby': 'e-name-err', oninput: function (ev) { e.name = ev.target.value; } });
+    var dateIn = h('input', { id: 'e-date', type: 'date', min: today() });
+    var dates = h('div', { class: 'dates' });
+    function paintDates() {
+      dates.replaceChildren.apply(dates, e.dates.slice().sort().map(function (d) {
+        return h('span', { class: 'dchip' }, fmtDate(d), h('button', { type: 'button', 'aria-label': 'Remove ' + fmtDate(d), onclick: function () { e.dates = e.dates.filter(function (x) { return x !== d; }); paintDates(); } }, sv('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' }, sv('path', { d: 'M3 3l10 10M13 3L3 13' }))));
+      }));
+    }
+    paintDates();
+    var diff = h('select', { id: 'e-diff', value: e.difficulty, onchange: function (ev) { e.difficulty = ev.target.value; } }, ['Easy', 'Moderate', 'Hard'].map(function (d) { return h('option', { value: d, text: d }); }));
+    out.push(h('div', null, h('h2', { id: 'host-title', text: state.editIdx < 0 ? 'Add a trek' : 'Edit trek' })));
+    out.push(h('div', { class: 'field' }, h('label', { class: 'lbl', for: 'e-name', text: 'Trek name' }), nameIn, nameErr));
+    out.push(h('div', { class: 'row2' }, text('e-loc', 'Starting place', 'location', { ph: 'Sankri' }), text('e-region', 'State or region', 'region', { ph: 'Uttarakhand' })));
+    out.push(h('div', { class: 'row2' }, field('e-diff', 'Difficulty', diff), text('e-days', 'Days', 'days', { type: 'number', inputmode: 'numeric', min: '1' })));
+    out.push(h('div', { class: 'row2' }, text('e-alt', 'Altitude (metres)', 'altitude', { type: 'number', inputmode: 'numeric', min: '0', hint: 'Used to draw the ridge line.' }), text('e-rate', 'Rate per person (Rs)', 'rate', { type: 'number', inputmode: 'numeric', min: '0' })));
+    out.push(h('div', { class: 'row2' }, text('e-max', 'Max group size', 'maxGroup', { type: 'number', inputmode: 'numeric', min: '0' }), text('e-freq', 'Batch frequency', 'frequency', { ph: 'Every month', hint: 'For example: Every weekend, Twice a month.' })));
+    out.push(text('e-meet', 'Meeting point', 'meeting', { ph: 'Dehradun railway station' }));
+    out.push(area('e-sum', 'Short description', 'summary'));
+    out.push(area('e-hl', 'Highlights', 'highlights', 'One per line.'));
+    out.push(area('e-in', 'Included', 'includes', 'One per line.'));
+    out.push(area('e-out', 'Not included', 'excludes', 'One per line.'));
+    out.push(h('div', { class: 'field' }, h('label', { class: 'lbl', for: 'e-date', text: 'Batch dates' }),
+      h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' }, h('div', { style: 'flex:1 1 180px' }, dateIn),
+        h('button', { class: 'btn ghost', type: 'button', text: 'Add date', onclick: function () { if (dateIn.value && e.dates.indexOf(dateIn.value) < 0) { e.dates.push(dateIn.value); paintDates(); } dateIn.value = ''; } })),
+      dates));
+    if (e.sample) out.push(h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: true, onchange: function (ev) { e.sample = ev.target.checked; } }), 'Sample listing (shows a Sample label). Untick once the details are real.'));
+    out.push(h('div', { class: 'savebar' },
+      h('button', { class: 'btn ghost', type: 'button', text: 'Cancel', onclick: function () { state.hostView = 'list'; state.edit = null; renderHost(); } }),
+      h('button', { class: 'btn primary', type: 'button', text: 'Done', onclick: function () {
+        if (!e.name.trim()) { nameErr.hidden = false; nameIn.focus(); return; }
+        var v = normVenue({ id: e.id || '', name: e.name, region: e.region, location: e.location, difficulty: e.difficulty, days: e.days, altitude: e.altitude, rate: e.rate, maxGroup: e.maxGroup, frequency: e.frequency, meeting: e.meeting, summary: e.summary, highlights: e.highlights, includes: e.includes, excludes: e.excludes, dates: e.dates, active: e.active, sample: e.sample });
+        var d = state.draft;
+        if (state.editIdx < 0) {
+          var base = slug(v.name), id = base, n = 2;
+          while (d.venues.some(function (x) { return x.id === id; })) id = base + '-' + (n++);
+          v.id = id; d.venues.push(v);
+        } else d.venues[state.editIdx] = v;
+        markDirty(); state.hostView = 'list'; state.edit = null; renderHost();
+      } })));
+    return out;
+  }
+
+  function save() {
+    if (state.busy) return;
+    var out = normalize(state.draft);
+    function say(kind, msg) { state.hostKind = kind; state.hostMsg = msg; state.busy = false; if (state.host && state.hostView === 'list') renderHost(); }
+    var api = window.claude && window.claude.use ? window.claude.use('artifact') : Promise.resolve(null);
+    state.busy = true; renderHost();
+    api.then(function (artifact) {
+      if (!artifact) { say('bad', 'Saving is not available in this view. Open the page from your own account, or send the changes to Claude in chat.'); return; }
+      return artifact.publish({ 'venues.json': { content: JSON.stringify(out, null, 2) + '\n', contentType: 'application/json' } }).then(function () {
+        state.data = out; state.draft = clone(out); state.dirty = false;
+        buildFilters(); renderGrid(); renderChrome();
+        say('ok', 'Saved. The site is updated.');
+      }, function (e) {
+        var c = e && e.code;
+        if (c === 'not_writer' || c === 'not_granted' || c === 'not_declared') { state.canEdit = false; say('bad', 'This view is read-only, so nothing was saved. Open the page from your own account to save.'); }
+        else if (c === 'capability_disabled' || c === 'capability_removed') say('bad', 'Saving from the page is not available here. Send the changes to Claude in chat and they will be applied.');
+        else if (c === 'conflict') say('bad', 'The page was updated somewhere else. Reload to see the latest version, then redo your change.');
+        else if (c === 'rate_limited') say('bad', 'Too many saves. Wait a moment and try again.');
+        else say('bad', 'Could not save. Try again in a moment.');
+      });
+    }).catch(function () { say('bad', 'Could not save. Try again in a moment.'); });
+  }
+
+  /* ---------- routing + boot ---------- */
+  function route() {
+    if (!state.data) return;
+    var hash = location.hash.slice(1);
+    if (hash.indexOf('trek-') === 0) openTrek(hash.slice(5));
+    else if (hash === 'host') openHost();
+    else closeOverlay(false);
+  }
+  window.addEventListener('hashchange', route);
+
+  function boot() {
+    fetch('venues.json', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('load'); return r.json(); }).then(function (raw) {
+      state.data = normalize(raw);
+      buildFilters(); renderGrid(); renderChrome(); route();
+    }).catch(function () {
+      $('#count').textContent = '';
+      $('#grid').replaceChildren(h('div', { class: 'empty' }, h('p', { text: 'The trek list could not be loaded.' }), h('button', { class: 'btn ghost', type: 'button', text: 'Try again', onclick: function () { location.reload(); } })));
+    });
+    if (window.claude && window.claude.use) {
+      window.claude.use('user').then(function (u) {
+        if (!u) return;
+        return u.canEdit().then(function (ok) { state.canEdit = !!ok; $('#hostBtn').hidden = !ok; });
+      }).catch(function () {});
+    }
+  }
+  boot();
+})();
+</script>
+</body>
+</html>
